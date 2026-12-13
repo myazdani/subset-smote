@@ -175,7 +175,7 @@ class AdaptiveSubsetSMOTE(SMOTE):
 
     def fit_resample(self, X, y, **params):
         if sparse.issparse(X):
-            raise TypeError("AdaptiveSubsetSMOTE requires dense input.")
+            raise TypeError(f"{type(self).__name__} requires dense input.")
         return super().fit_resample(np.asarray(X, dtype=float), y, **params)
 
     fit_sample = fit_resample
@@ -243,4 +243,55 @@ class DiscriminativeSubsetSMOTE(AdaptiveSubsetSMOTE):
                                            y_type, y)
         self.generated_count_ += len(rows)
         self.unchanged_count_ += int(np.all(result == X[rows], axis=1).sum())
+        return result
+
+
+class CovarianceSubsetSMOTE(AdaptiveSubsetSMOTE):
+    """Select whole correlation clusters per anchor on dense numeric data.
+
+    Complete linkage groups features whose pairwise absolute Pearson
+    correlations are at least 0.70 within the class being synthesized.
+    """
+
+    @staticmethod
+    def _clusters(X):
+        from scipy.cluster.hierarchy import fcluster, linkage
+        from scipy.spatial.distance import squareform
+
+        if X.shape[1] == 1:
+            return np.zeros(1, dtype=int)
+        centered = X - X.mean(axis=0)
+        centered[:, np.ptp(X, axis=0) == 0] = 0
+        norms = np.linalg.norm(centered, axis=0)
+        centered /= np.where(norms > 0, norms, 1)
+        distance = np.maximum(0, 1 - np.abs(centered.T @ centered))
+        tree = linkage(squareform(distance, checks=False), method="complete")
+        return fcluster(tree, 1 - 0.70, criterion="distance") - 1
+
+    def _group_ids(self, groups):
+        return groups
+
+    def _fit_resample(self, X, y):
+        self.groups_ = {}
+        self.generated_count_ = self.unchanged_count_ = self.selected_count_ = 0
+        return super()._fit_resample(X, y)
+
+    def _generate_samples(self, X, nn_data, nn_num, rows, cols, steps,
+                          y_type=None, y=None):
+        groups = self._group_ids(self._clusters(X))
+        self.groups_[y_type] = groups
+        sizes = np.bincount(groups)
+        rng = check_random_state(self.random_state)
+        # Use a separate stream from SMOTE's pair and interpolation draws.
+        order = np.random.default_rng(rng.randint(2**31)).random((len(X), len(sizes))).argsort(axis=1)
+        prior = np.cumsum(sizes[order], axis=1) - sizes[order]
+        chosen = np.zeros_like(order, dtype=bool)
+        np.put_along_axis(chosen, order, prior < int(np.sqrt(X.shape[1])), axis=1)
+        mask = chosen[rows][:, groups]
+        anchors = X[rows]
+        delta = nn_data[nn_num[rows, cols]] - anchors
+        result = anchors + steps * np.where(mask, delta, 0)
+        self.generated_count_ += len(rows)
+        self.selected_count_ += int(mask.sum())
+        self.unchanged_count_ += int(np.all(result == anchors, axis=1).sum())
         return result

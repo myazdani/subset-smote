@@ -70,7 +70,7 @@ BASELINES = [("Original", None), ("SMOTE", SMOTE), ("Subset", SubsetSMOTE),
              ("LocalRandom", LocalRandom), ("Adaptive", AdaptiveSubsetSMOTE)]
 
 
-def evaluate(name, X, y, methods=BASELINES, diagnostics=None):
+def training_folds(X, y):
     groups = np.unique(X, axis=0, return_inverse=True)[1].ravel()
     for repeat, split_seed in enumerate([42, 137, 2026]):
         if len(np.unique(groups)) < len(y):
@@ -84,24 +84,33 @@ def evaluate(name, X, y, methods=BASELINES, diagnostics=None):
             prep = make_pipeline(SimpleImputer(strategy="median"), StandardScaler())
             train = prep.fit_transform(X[tr])
             test = prep.transform(X[te])
-            for method, sampler in methods:
-                rows, labels = train, y[tr]
-                if sampler:
-                    fitted = sampler(random_state=seed)
-                    rows, labels = fitted.fit_resample(rows, labels)
-                    if diagnostics is not None and hasattr(fitted, "unchanged_count_"):
-                        diagnostics.append(dict(dataset=name, repeat=repeat, fold=fold,
-                                                generated=fitted.generated_count_,
-                                                unchanged=fitted.unchanged_count_))
-                for model, estimator in [
-                    ("LR", LogisticRegression(max_iter=2000)),
-                    ("RF", RandomForestClassifier(n_estimators=40, random_state=seed, n_jobs=1)),
-                ]:
-                    scores = estimator.fit(rows, labels).predict_proba(test)[:, 1]
-                    yield dict(dataset=name, n=len(y), p=X.shape[1], positives=y.sum(),
-                               repeat=repeat, fold=fold, test_pos=y[te].sum(), model=model,
-                               method=method, ap=average_precision_score(y[te], scores),
-                               auc=roc_auc_score(y[te], scores))
+            yield repeat, fold, seed, tr, te, train, test
+
+
+def evaluate(name, X, y, methods=BASELINES, diagnostics=None, audit=None):
+    for repeat, fold, seed, tr, te, train, test in training_folds(X, y):
+        for method, sampler in methods:
+            rows, labels = train, y[tr]
+            if sampler:
+                fitted = sampler(random_state=seed)
+                rows, labels = fitted.fit_resample(rows, labels)
+                if audit is not None:
+                    audit(name, repeat, fold, method, fitted, train, y[tr], rows)
+                if diagnostics is not None and hasattr(fitted, "unchanged_count_"):
+                    diagnostics.append(dict(dataset=name, repeat=repeat, fold=fold,
+                                            generated=fitted.generated_count_,
+                                            unchanged=fitted.unchanged_count_))
+            for model, estimator in [
+                ("LR", LogisticRegression(max_iter=2000)),
+                ("RF", RandomForestClassifier(n_estimators=40, random_state=seed, n_jobs=1)),
+            ]:
+                if method == "Weighted":
+                    estimator.set_params(class_weight="balanced")
+                scores = estimator.fit(rows, labels).predict_proba(test)[:, 1]
+                yield dict(dataset=name, n=len(y), p=X.shape[1], positives=y.sum(),
+                           repeat=repeat, fold=fold, test_pos=y[te].sum(), model=model,
+                           method=method, ap=average_precision_score(y[te], scores),
+                           auc=roc_auc_score(y[te], scores))
 
 
 if __name__ == "__main__":
