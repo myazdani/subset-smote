@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "subset-smote"
+version = "0.1.0"
+description = "Feature-subset SMOTE and synthetic bagging"
+readme = "readme.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.25.2",
+    "scipy>=1.11.4",
+    "scikit-learn>=1.7,<1.9",
+    "imbalanced-learn>=0.14.1,<0.15",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+examples = ["matplotlib", "jupyterlab"]
+
+[tool.setuptools]
+py-modules = ["bass"]

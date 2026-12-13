@@ -1,76 +1,84 @@
-# BASS
+# SubsetSMOTE and synthetic bagging (BASS)
 
-A collection of classes to perform SubsetSMOTE oversampling and to create class- balanced Bagged classifiers using SMOTE or SubsetSMOTE. The two primary classes are:
+SubsetSMOTE lets you choose which features SMOTE can interpolate. For example,
+you can keep a group of indicator columns together while interpolating continuous
+measurements. All columns still influence the nearest-neighbor search, so
+consider feature scales and whether Euclidean distance makes sense for your data.
 
-- `SubsetSMOTE` : applying SMOTE to a subset of featues
-- `SyntheticBaggingClassifier`: creating ensembles of classifiers from bags of data that are oversampled using eithe
+![SMOTE and SubsetSMOTE interpolation](smote-subsetsmote.jpeg)
 
-## SubsetSMOTE
+## Install
 
-A collection of notebooks demonstrating SMOTE and SubsetSMOTE using the imbalanced-learn API. SubsetSMOTE applies SMOTE to a subset of features as opposed to all features. This results in creating new samples for the minority class that are random convex combinations of the subset of features. 
+From the repository root with Python 3.11 or newer, run
+`python -m pip install .`. For the notebooks and tests, use
+`python -m pip install -e '.[examples,test]'` and run `python -m pytest -q`.
+The import name is still `bass`.
 
+## Try it
 
-The figure below demnostrates the difference between SMOTE and SubsetSMOTE. In SMOTE, an anchor point $X_{a}$ from the minority class and its corresponding k-nearest neighbors are selected. A synthetic data point $X_{s}$ is then created by a random convex combination between the anchor point and a nearby point. This synthetic data creation process is done repeatedly until the minority class has the same number of examples as the majority. 
-
-SubsetSMOTE is similar but applies the random convex combination in only a subset of the features. The subset of features to apply the combination can either be selected by the user (utilizing domain knowledge, for example) or selected at random. For random selection, the user can specify the percentage of features that should be used or use the heuristic of the square-root of the number of features as suggested by Breimann. If the number of features is very large (as in bioinformatics studies), we suggest using the log2 number of features as the heuristic.
-
-![](smote-subsetsmote.jpeg)
-
-## Bagging Synthetically Over-sampled Ensembles of Classifiers
-
-We also provide an over-sampling bagging classifier `SyntheticBaggingClassifier` that creates class-balanced bags of data using either SMOTE or SubsetSMOTE. This is in contrast to `BaggingClassifier` in scikit-learn that do not balance the bags. That is, `SyntheticBaggingClassifier` balances each bag that is randomly sampled from the dataset creating synthetic samples with SMOTE/SubsetSMOTE. This is also in contrast to `BalancedBaggingClassifier` in the imbalanced-learn package that balances each bag by randomly *under-sampling*. 
-
-## SubsetSMOTE minimal example
-
-`X_unbalanced` and `y_unbalanced` are the input and target arrays to be used for training in classification algorithm (in scikit, eg). The minority class is heavily under-represented and we will use `SubsetSMOTE` to create new synthetic samples.  
+Split before oversampling. During cross-validation, put the sampler inside an
+imbalanced-learn pipeline so it sees only the training fold.
 
 ```python
-from bass import *
+from collections import Counter
+from sklearn.datasets import make_classification
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import average_precision_score
+from bass import SubsetSMOTE, SyntheticBaggingClassifier
 
-sampler = SubsetSMOTE(synth_features=.9)
+X, y = make_classification(n_samples=2000, weights=[0.95, 0.05], random_state=42)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, stratify=y, random_state=42
+)
+sampler = SubsetSMOTE(fixed_features=[0, 1], random_state=42)
+X_balanced, y_balanced = sampler.fit_resample(X_train, y_train)
+print(Counter(y_train), Counter(y_balanced))
 
-X_balanced, y_balanced = sampler.fit_sample(X_unbalanced, y_unbalanced)
-
+# Start with the original training split. Each tree gets its own resampled bag.
+model = SyntheticBaggingClassifier(synth_sampling=sampler, random_state=42)
+model.fit(X_train, y_train)
+print(average_precision_score(y_test, model.predict_proba(X_test)[:, 1]))
 ```
 
-There are number of parameters for SubsetSMOTE and SMOTE. Some of the major ones are:
+## How it works
 
-> - `synth_features`:  specify features to use for creating data. Use a list of integers to specify which columns of `X_unabalnced` should be used for data syntheiss. If float then then randomly draw `int(synth_features * n_features)` percentage of features for synthetic data creation. 
-> - `fixed_features`: list of integers to select features to keep fixed. If None (defulat), then a random subset of features will be fixed according to synth_features. The union of fixed_features and synth_features equals the entire feature set of the data.         
-> - `**kwargs`: additional parameters to pass for SMOTE, see the [imbalanced-learn documentation](http://contrib.scikit-learn.org/imbalanced-learn/stable/generated/imblearn.over_sampling.SMOTE.html). 
+For each synthetic row, SMOTE selects an anchor and a neighbor of the same class.
+On the selected columns the result is `anchor + u * (neighbor - anchor)`, with
+one uniform draw of `u` in [0, 1] per row. The other columns come from the same
+anchor. This preserves their joint values but cannot enforce constraints across
+fixed and interpolated columns.
 
+| Setting | Columns to interpolate |
+| --- | --- |
+| `fixed_features=[0, 1]` | All except columns 0 and 1. Overrides `synth_features`. |
+| `synth_features=[0, 1]` | Only columns 0 and 1 |
+| `synth_features=1` | One random column |
+| `synth_features=0.5` | Half the columns, rounded down with a minimum of one |
+| `"auto"` (default), `"sqrt"`, `"log2"` | Square root for the first two, base-2 logarithm for the last, rounded down with a minimum of one |
+| `synth_features=None` or `1.0` | All columns, equivalent to SMOTE on floating-point inputs |
 
-## SyntheticBaggingClassifier minimal example
+Indices are zero-based. Each resampling call chooses one subset shared across
+classes. Inspect `synth_cols` and `fixed_cols` afterwards. Set `random_state` to
+an integer for repeatable results. Numeric inputs are converted to floating-point
+arrays or sparse matrices to avoid truncating synthetic values.
 
-Again `X_unbalanced` and `y_unbalanced` are the input and target arrays to be used for training in classification algorithm. The minority class is heavily under-represented and we will use `SubsetSMOTE` to create ensembles of decision trees based on balanced bags with new synthetic samples.  
+- `SubsetSMOTE(max_samples=0.8)` retains a stratified 80% before computing
+  class targets. Use `sampling_strategy` and `k_neighbors` as in SMOTE.
+  The old `fit_sample` name remains available as an alias.
+- `SyntheticBaggingClassifier` defaults to decision trees and SubsetSMOTE.
+  Pass `synth_sampling=SMOTE()` from `imblearn.over_sampling` for standard SMOTE.
+  The classifier's `max_samples` and `bootstrap` control the outer bag.
+  Inside each bag, `ratio` optionally retains a stratified fraction (default
+  `"auto"` keeps all rows). `replacement` controls this second draw.
+  Column indices refer to each bag's feature order. Keep `max_features=1.0`
+  and `bootstrap_features=False` when specifying original column indices.
+- Each class being oversampled needs at least `k_neighbors + 1` rows in that
+  training bag. For rare classes, lower `k_neighbors` or increase bag size.
 
-```python
-from bass import *
-from sklearn.tree import DecisionTreeClassifier
+## Examples
 
-sampler = SubsetSMOTE(synth_features=.9)
-clf = DecisionTreeClassifier()
-bagged_subset_smote = SyntheticBaggingClassifier(synth_sampling=sampler,
-                                                 base_estimator=clf,
-                                                 n_estimators = 10,
-                                                 ratio=.2,
-                                                 replacement=True,
-                                                 random_state=0)
+- [Visualize anchor coordinates and decision boundaries](0-toy-example-SMOTE-vs-subsetSMOTE.ipynb)
+- [Compare bagging, SMOTE and SubsetSMOTE with five-fold cross-validation](1-bagged-subset-smote.ipynb)
 
-
-bagged_subset_smote.fit(X_unbalanced, y_unbalanced)
-
-y_pred = bagged_subset_smote.predict(X_test)
-```                                                 
-
-See the doc strings for more info. 
-
-## Installation
-
-Download this `bass.py` to your working directory and import from there. Yay friction. 
-
-Requirements are:
-
-- scikit-learn 
-- imbalanced-learn: http://contrib.scikit-learn.org/imbalanced-learn/stable/index.html
-
+Both examples use generated data. Evaluate on held-out data from your own
+application before deciding which method to use.
