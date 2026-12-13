@@ -132,3 +132,15 @@ This rule reduced mean relative covariance error from 0.2754 for SMOTE
 to 0.2029. Shuffling group membership while matching selected feature counts
 gave higher mean AP for both classifiers. Unweighted training without
 oversampling led both models on mean AP. The panel is exploratory.
+
+## Per-tree oversampling and ensemble diversity
+
+On ten tasks, BASS with a fresh SubsetSMOTE draw per tree averaged 0.7184
+minority average precision, compared with 0.7098 for resampling once per
+fold and 0.7172 for a standard random forest. The paired gain over the
+standard forest was inconclusive. Compared with once-per-fold SubsetSMOTE,
+trees disagreed more on minority examples and less overall. Their average
+error correlation was nearly unchanged.
+
+See [the forest benchmark](benchmarks/forest-results.md) and
+[reproduction instructions](benchmarks/README.md#per-tree-oversampling).

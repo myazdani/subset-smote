@@ -164,3 +164,56 @@ python -m benchmarks.covariance
 python -m benchmarks.geometry
 python -m benchmarks.report_covariance > benchmarks/covariance-results.md
 ```
+
+## Per-tree oversampling
+
+[Full results](forest-results.md) · [Forest folds](forests.csv) · [Fixed-column control](fixed.csv)
+
+Does BASS improve minority-class average precision by making trees more
+diverse? Use the same ten tasks, train-only preprocessing and 15 validation
+splits per task. Each ensemble averages 40 trees' positive probabilities.
+Each tree considers the square root of the feature count at each split.
+
+- Original and Weighted are standard and balanced-class-weight random forests.
+  Balanced is imbalanced-learn's BalancedRandomForestClassifier with all
+  classes sampled to the minority count, replacement enabled and no second bootstrap.
+- TreeRandomOver, TreeSMOTE, TreeSubset and TreeShuffled use
+  SyntheticBaggingClassifier with a full-size bootstrap of original training
+  rows per tree. Each bag is balanced independently before fitting a decision
+  tree. TreeSubset redraws floor(sqrt(p)) interpolation columns per bag.
+  TreeShuffled recomputes and shuffles the cluster memberships inside each bag.
+- RandomOver, SMOTE, Subset and Shuffled balance the training fold once,
+  then fit a standard random forest. The 900 shared forest scores (including
+  Original and Weighted) reproduce the earlier AP and ROC AUC within 1e-12.
+  Changing the order of sampling changes the bootstrap population and can
+  create duplicate neighbors. This comparison does not isolate feature choice.
+- FixedSubset is a post hoc control. It uses the once-per-fold Subset column
+  draw in every bag, but regenerates synthetic rows per tree. Its bootstrap,
+  sampler and tree seeds match TreeSubset. It isolates redrawing columns.
+
+### Reading the diversity metrics
+
+Each validation fold has 780 unordered tree pairs. A tree predicts positive
+above 0.5. Disagreement is the mean fraction of validation examples on which
+two trees predict different classes. Minority disagreement restricts this
+calculation to positive examples. Error correlation averages pairwise Pearson
+correlations between binary mistake indicators, excluding pairs where either
+tree's error is constant. Tree error and minority error measure individual
+tree error rates overall and on positives. Both miss is the probability that
+both trees miss a positive example. It equals minority error minus half of
+minority disagreement. These threshold metrics differ from ranking by AP.
+
+Average pairs within folds, folds within tasks and tasks equally. Paired
+intervals use 20,000 bootstrap resamples of ten task means, with seed 42.
+This panel has guided earlier experiments. The intervals are exploratory,
+without multiple-comparison adjustment. Diversity comparisons do not
+establish a causal mechanism.
+
+Run from the repository root after installing the pinned benchmark dependencies.
+Reduce --jobs for a smaller machine. One worker is the default.
+
+```sh
+python -m benchmarks.bass_forests --jobs 8
+python -m benchmarks.fixed_subset --jobs 8
+python -m benchmarks.report_forests > benchmarks/forest-results.md
+```
