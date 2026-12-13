@@ -158,3 +158,45 @@ class SyntheticBaggingClassifier(BaggingClassifier):
             ("classifier", DecisionTreeClassifier() if classifier is None else classifier),
         ])
         return super().fit(X, y)
+
+
+class AdaptiveSubsetSMOTE(SMOTE):
+    """Interpolate floor(sqrt(p)) high-variance coordinates per anchor.
+
+    Fit on scaled dense numeric data. Neighborhoods include the anchor and
+    its same-class SMOTE neighbors. Ties favor lower column indices.
+    """
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.sparse = False
+        return tags
+
+    def fit_resample(self, X, y, **params):
+        if sparse.issparse(X):
+            raise TypeError("AdaptiveSubsetSMOTE requires dense input.")
+        return super().fit_resample(np.asarray(X, dtype=float), y, **params)
+
+    fit_sample = fit_resample
+
+    def _local_columns(self, X, nn_num):
+        count = int(np.sqrt(X.shape[1]))
+        # Compute centered second moments without storing an n x k x p array.
+        mean = X.copy()
+        m2 = np.zeros_like(X)
+        for size, ids in enumerate(nn_num.T, start=2):
+            points = X[ids]
+            delta = points - mean
+            mean += delta / size
+            m2 += delta * (points - mean)
+        return np.argsort(-m2, axis=1, kind="stable")[:, :count]
+
+    def _generate_samples(self, X, nn_data, nn_num, rows, cols, steps,
+                          y_type=None, y=None):
+        selected = self._local_columns(X, nn_num)[rows]
+        result = X[rows]
+        rid = np.arange(len(rows))[:, None]
+        neighbors = nn_num[rows, cols]
+        delta = nn_data[neighbors[:, None], selected] - result[rid, selected]
+        result[rid, selected] += steps * delta
+        return result
