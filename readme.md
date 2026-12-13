@@ -82,3 +82,28 @@ arrays or sparse matrices to avoid truncating synthetic values.
 
 Both examples use generated data. Evaluate on held-out data from your own
 application before deciding which method to use.
+
+## Experimental adaptive selection
+
+`AdaptiveSubsetSMOTE` selects a separate set of features for each anchor.
+It ranks features by variance within the anchor's same-class neighborhood,
+then interpolates the top floor(sqrt(p)) features. Use dense numeric inputs
+and scale inside the training pipeline.
+
+```python
+from imblearn.pipeline import make_pipeline
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
+from bass import AdaptiveSubsetSMOTE
+
+model = make_pipeline(
+    StandardScaler(), AdaptiveSubsetSMOTE(random_state=42), LogisticRegression()
+)
+```
+
+See the [ten-task benchmark](benchmarks/README.md) and [results](benchmarks/results.md).
+Across ten tasks, adaptive selection improved mean average precision over
+the original SubsetSMOTE by 0.0028 with random forests and 0.0025 with logistic
+regression. Its differences from standard SMOTE were within 0.0006 in both
+models. All paired AP intervals included zero. Training without resampling
+had the highest mean AP for both models.
