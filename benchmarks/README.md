@@ -115,3 +115,52 @@ After installing the dependencies above, run
 python -m benchmarks.discriminative
 python -m benchmarks.compare > benchmarks/comparison.md
 ```
+
+## Covariance-aware follow-up
+
+[Ten-method results](covariance-results.md) · [Additional fold scores](covariance.csv)
+· [Group diagnostics](groups.csv) · [Covariance errors](geometry.csv)
+
+The hypothesis is that moving correlated coordinates together preserves
+dependencies that independent feature selection can break. Use the original
+panel and seeds. The primary endpoint remains minority-class AP. This is
+an exploratory comparison on previously examined datasets.
+
+- **Covariance** estimates a Pearson correlation matrix from the training
+  minority class. Complete-linkage clustering on one minus absolute correlation
+  at distance 0.30 keeps all within-group absolute correlations at least 0.70.
+  Constant columns remain singletons. Each anchor gets a random ordering of
+  groups. Take entire groups until reaching or exceeding floor(sqrt(p))
+  features. Use one interpolation weight per synthetic row, shared across its
+  selected coordinates. This preserves exact affine relationships inside a
+  selected group. The full distance matrix costs quadratic space in p.
+- **Shuffled** permutes column membership within the partition, holding group
+  sizes, order draws, interpolation weights and feature counts fixed. If all
+  groups are singletons, keep the partition unchanged. This is the direct
+  test of the grouping rule. The earlier LocalRandom control always selects
+  exactly floor(sqrt(p)) features.
+- **RandomOver** uses imbalanced-learn RandomOverSampler with replacement,
+  balancing by duplicating training rows.
+- **Weighted** fits each classifier with class_weight="balanced" on original
+  training rows. Weights are inversely proportional to class frequencies.
+  For forests the weights are calculated across the whole training fold.
+
+The other six methods use their stored scores. The new run produces 1,200
+additional classifier fits and replays 300 SMOTE fits to check both metrics
+against the saved values within 1e-12. The replays are excluded from means.
+Paired differences and bootstrap intervals use unrounded task means.
+
+For each oversampler, compute the Frobenius norm of the difference between
+the sample covariance of **generated rows alone** and the sample covariance
+of the original minority training rows, divided by the norm of the latter.
+All coordinates use the training fold's standardization. Lower values mean
+the two covariance matrices are closer. Resampling original rows can score
+well by construction. This metric does not measure novelty or generalization.
+
+After installing the pinned dependencies, run from the repository root
+
+```sh
+python -m benchmarks.covariance
+python -m benchmarks.geometry
+python -m benchmarks.report_covariance > benchmarks/covariance-results.md
+```

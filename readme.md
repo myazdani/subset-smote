@@ -117,3 +117,18 @@ tasks it scored 0.6706 mean average precision for logistic regression and
 and finished last for random forests. Every paired interval included zero.
 See the [six-method comparison](benchmarks/comparison.md) and
 [protocol](benchmarks/README.md#follow-up-experiment-on-class-separation).
+
+### Experimental covariance-aware selection
+
+`CovarianceSubsetSMOTE` clusters dense numeric features separately for each
+class being oversampled. It selects whole groups per anchor, so the number
+of selected coordinates can exceed floor(sqrt(p)). Use training-fold scaling
+and inspect `groups_` after resampling. The correlation matrix requires
+quadratic space in the number of features.
+
+See the [ten-method results](benchmarks/covariance-results.md) and
+[benchmark design](benchmarks/README.md#covariance-aware-follow-up).
+This rule reduced mean relative covariance error from 0.2754 for SMOTE
+to 0.2029. Shuffling group membership while matching selected feature counts
+gave higher mean AP for both classifiers. Unweighted training without
+oversampling led both models on mean AP. The panel is exploratory.
