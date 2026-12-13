@@ -8,6 +8,7 @@ from imblearn.pipeline import Pipeline
 from scipy import sparse
 from sklearn.base import BaseEstimator
 from sklearn.ensemble import BaggingClassifier
+from sklearn.neighbors import NearestNeighbors
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.utils import check_random_state, resample
 from sklearn.utils.validation import check_X_y
@@ -199,4 +200,47 @@ class AdaptiveSubsetSMOTE(SMOTE):
         neighbors = nn_num[rows, cols]
         delta = nn_data[neighbors[:, None], selected] - result[rid, selected]
         result[rid, selected] += steps * delta
+        return result
+
+
+class DiscriminativeSubsetSMOTE(AdaptiveSubsetSMOTE):
+    """Preserve locally discriminative features on dense scaled binary data.
+
+    Select the least separating movable coordinates by local Fisher score.
+    The opposite-class neighborhood uses the same k as SMOTE, capped by
+    available rows. Training examples are only held during resampling.
+    """
+
+    def _fit_resample(self, X, y):
+        if len(np.unique(y)) != 2:
+            raise ValueError("DiscriminativeSubsetSMOTE requires binary labels.")
+        targets = [c for c, n in self.sampling_strategy_.items() if n]
+        self.generated_count_ = self.unchanged_count_ = 0
+        if not targets:
+            return X.copy(), y.copy()
+        if len(targets) != 1:
+            raise ValueError("Specify one class to oversample.")
+        self._opposite = X[y != targets[0]]
+        try:
+            return super()._fit_resample(X, y)
+        finally:
+            del self._opposite
+
+    def _local_columns(self, X, nn_num):
+        k = min(nn_num.shape[1], len(self._opposite))
+        index = NearestNeighbors(n_neighbors=k).fit(self._opposite)
+        other_ids = index.kneighbors(X, return_distance=False)
+        same = X[np.column_stack((np.arange(len(X)), nn_num))]
+        other = self._opposite[other_ids]
+        gap = same.mean(axis=1) - other.mean(axis=1)
+        score = gap ** 2 / (same.var(axis=1) + other.var(axis=1) + 1e-12)
+        score[np.ptp(same, axis=1) == 0] = np.inf
+        return np.argsort(score, axis=1, kind="stable")[:, :int(np.sqrt(X.shape[1]))]
+
+    def _generate_samples(self, X, nn_data, nn_num, rows, cols, steps,
+                          y_type=None, y=None):
+        result = super()._generate_samples(X, nn_data, nn_num, rows, cols, steps,
+                                           y_type, y)
+        self.generated_count_ += len(rows)
+        self.unchanged_count_ += int(np.all(result == X[rows], axis=1).sum())
         return result

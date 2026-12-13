@@ -81,3 +81,37 @@ python -m benchmarks.summarize > benchmarks/results.md
 
 The first run needs network access for the five CSV files. They can also
 be placed in `benchmarks/raw/` using the filenames in `run.py`.
+
+## Follow-up experiment on class separation
+
+[Six-method results and movement counts](comparison.md) · [New fold scores](discriminative.csv)
+
+The hypothesis is that preserving locally class-separating features protects
+the minority signal during interpolation. For each anchor we use its five
+same-class SMOTE neighbors plus the anchor as group A, and the five nearest
+opposite-class training points as group B. Distances use all standardized
+features. For feature j the score is
+
+```
+(mean(A_j) - mean(B_j))² / (var(A_j) + var(B_j) + 1e-12)
+```
+
+Use population variances. Interpolate the floor(sqrt(p)) lowest scores.
+Rank coordinates constant within A last, breaking ties by column order.
+A selected feature can still match the chosen neighbor. We count a generated
+row as unchanged if all coordinates exactly equal its anchor. This counts
+copies of the anchor, not every possible duplicate of a training row.
+
+This follow-up uses the same development panel and protocol. Keep the
+1,500 baseline scores intact and run 300 new classifier fits. Also replay
+300 SMOTE fits and check both metrics against every saved SMOTE score to
+absolute tolerance 1e-12. Only the saved SMOTE scores enter the comparison.
+The results are exploratory because earlier results on these tasks informed
+the new hypothesis.
+
+After installing the dependencies above, run
+
+```sh
+python -m benchmarks.discriminative
+python -m benchmarks.compare > benchmarks/comparison.md
+```

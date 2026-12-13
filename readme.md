@@ -107,3 +107,13 @@ the original SubsetSMOTE by 0.0028 with random forests and 0.0025 with logistic
 regression. Its differences from standard SMOTE were within 0.0006 in both
 models. All paired AP intervals included zero. Training without resampling
 had the highest mean AP for both models.
+
+### Experimental class-discriminative selection
+
+`DiscriminativeSubsetSMOTE` accepts dense, scaled binary classification data.
+It interpolates features with low local class separation. On the same ten
+tasks it scored 0.6706 mean average precision for logistic regression and
+0.7093 for random forests. It led the oversamplers for logistic regression
+and finished last for random forests. Every paired interval included zero.
+See the [six-method comparison](benchmarks/comparison.md) and
+[protocol](benchmarks/README.md#follow-up-experiment-on-class-separation).

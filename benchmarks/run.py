@@ -66,7 +66,11 @@ def tasks():
         yield name, X, y == target
 
 
-def evaluate(name, X, y):
+BASELINES = [("Original", None), ("SMOTE", SMOTE), ("Subset", SubsetSMOTE),
+             ("LocalRandom", LocalRandom), ("Adaptive", AdaptiveSubsetSMOTE)]
+
+
+def evaluate(name, X, y, methods=BASELINES, diagnostics=None):
     groups = np.unique(X, axis=0, return_inverse=True)[1].ravel()
     for repeat, split_seed in enumerate([42, 137, 2026]):
         if len(np.unique(groups)) < len(y):
@@ -80,12 +84,15 @@ def evaluate(name, X, y):
             prep = make_pipeline(SimpleImputer(strategy="median"), StandardScaler())
             train = prep.fit_transform(X[tr])
             test = prep.transform(X[te])
-            for method, sampler in [("Original", None), ("SMOTE", SMOTE),
-                                    ("Subset", SubsetSMOTE), ("LocalRandom", LocalRandom),
-                                    ("Adaptive", AdaptiveSubsetSMOTE)]:
+            for method, sampler in methods:
                 rows, labels = train, y[tr]
                 if sampler:
-                    rows, labels = sampler(random_state=seed).fit_resample(rows, labels)
+                    fitted = sampler(random_state=seed)
+                    rows, labels = fitted.fit_resample(rows, labels)
+                    if diagnostics is not None and hasattr(fitted, "unchanged_count_"):
+                        diagnostics.append(dict(dataset=name, repeat=repeat, fold=fold,
+                                                generated=fitted.generated_count_,
+                                                unchanged=fitted.unchanged_count_))
                 for model, estimator in [
                     ("LR", LogisticRegression(max_iter=2000)),
                     ("RF", RandomForestClassifier(n_estimators=40, random_state=seed, n_jobs=1)),
